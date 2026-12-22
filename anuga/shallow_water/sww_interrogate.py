@@ -594,7 +594,7 @@ def get_maximum_inundation_data(filename, polygon=None, time_interval=None,
 
             msg = 'time_interval %s did not include any model timesteps.' \
                   % time_interval
-            assert not num.all(timesteps == 0), msg
+            assert len(timesteps) > 0, msg
         else:
             # Take them all
             timesteps = all_timeindices
@@ -632,7 +632,8 @@ def get_maximum_inundation_data(filename, polygon=None, time_interval=None,
                 #print max(wet_elevation)
 
 
-            if num.all(wet_nodes == 0):
+            if len(wet_nodes) == 0:
+                # Everything is dry at this timestep
                 runup = None
             else:
                 # Find maximum elevation among wet nodes
@@ -653,8 +654,8 @@ def get_maximum_inundation_data(filename, polygon=None, time_interval=None,
             # Python3.8 no longer supports things like 3.333 > None or None > None
             # so this elegant conditional: if runup > maximal_runup
             # had to be unpacked thusly
-            if maximal_runup is None and runup is None:
-                # First time around
+            if runup is None:
+                # Dry timestep: nothing to compare with the maximum so far
                 pass
             elif maximal_runup is None or runup > maximal_runup:
                 maximal_runup = runup      # works even if maximal_runup is None

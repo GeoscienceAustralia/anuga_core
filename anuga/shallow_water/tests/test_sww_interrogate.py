@@ -1062,6 +1062,85 @@ class Test_sww_Interrogate(unittest.TestCase):
 
 
 
+    def _make_runup_sww(self, datadir, set_stage):
+        """Store a small sww file at times 0, 1, 2, 3, with the water at each
+        time set by set_stage(domain, t)."""
+
+        domain = Domain(*rectangular_cross(4, 2, len1=4.0, len2=2.0))
+        domain.set_name('runup_dry_steps')
+        domain.set_datadir(datadir)
+        domain.set_quantity('elevation', lambda x, y: x / 10.0)
+
+        domain.initialise_storage()
+        for t in [0.0, 1.0, 2.0, 3.0]:
+            domain.set_time(t)
+            set_stage(domain, t)
+            domain.store_timestep()
+        domain.writer = None
+
+        return domain, os.path.join(datadir, 'runup_dry_steps.sww')
+
+    def test_get_maximum_inundation_data_dry_after_wet(self):
+        """A dry timestep after a wet one must not raise (wave recedes)."""
+
+        def set_stage(domain, t):
+            if t < 1.0:
+                domain.set_quantity('stage', 1.0)
+            else:
+                domain.set_quantity('stage', expression='elevation')
+
+        with tempfile.TemporaryDirectory() as datadir:
+            domain, swwfile = self._make_runup_sww(datadir, set_stage)
+
+            runup, location, max_time = get_maximum_inundation_data(
+                swwfile, return_time=True)
+
+            # Only the first stored time is wet; the highest wet centroid
+            # is the one with the largest x.
+            z = domain.get_quantity('elevation').centroid_values
+            xy = domain.get_centroid_coordinates(absolute=True)
+            k = num.argmax(z)
+            assert num.allclose(runup, z[k])
+            assert num.allclose(location, xy[k])
+            assert max_time == 0.0
+
+            assert num.allclose(get_maximum_inundation_elevation(swwfile), z[k])
+            assert num.allclose(get_maximum_inundation_location(swwfile), xy[k])
+
+    def test_get_maximum_inundation_data_only_first_cell_wet(self):
+        """Water in triangle 0 alone is inundation, not 'everything dry'."""
+
+        def set_stage(domain, t):
+            domain.set_quantity('stage', expression='elevation')
+            domain.get_quantity('stage').centroid_values[0] += 0.1
+
+        with tempfile.TemporaryDirectory() as datadir:
+            domain, swwfile = self._make_runup_sww(datadir, set_stage)
+
+            runup, location = get_maximum_inundation_data(swwfile)
+
+            z = domain.get_quantity('elevation').centroid_values
+            xy = domain.get_centroid_coordinates(absolute=True)
+            assert runup is not None
+            assert num.allclose(runup, z[0])
+            assert num.allclose(location, xy[0])
+
+    def test_get_maximum_inundation_data_first_time_only(self):
+        """A time_interval holding just the first stored time is valid."""
+
+        def set_stage(domain, t):
+            domain.set_quantity('stage', 1.0)
+
+        with tempfile.TemporaryDirectory() as datadir:
+            domain, swwfile = self._make_runup_sww(datadir, set_stage)
+
+            runup, location = get_maximum_inundation_data(
+                swwfile, time_interval=[0.0, 0.5])
+
+            z = domain.get_quantity('elevation').centroid_values
+            assert num.allclose(runup, num.max(z))
+
+
 
 if __name__ == "__main__":
     suite = unittest.TestLoader().loadTestsFromTestCase(Test_sww_Interrogate)
