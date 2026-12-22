@@ -739,6 +739,18 @@ class Rate_operator(Operator):
 
         self.full_indices = num.where(self.domain.tri_full_flag[self.indices] == 1)[0]
 
+    def _rate_on_indices(self, rate):
+        """Restrict a centroid sized rate array to the operator's triangles.
+
+        self.areas and self.full_indices refer to the triangles in
+        self.indices only, so a full centroid array must be cut down to
+        the same triangles before it is combined with them.
+        """
+
+        if self.indices is None:
+            return rate
+        return rate[self.indices]
+
     def get_Q(self, full_only=True):
         """ Calculate current overall discharge
         """
@@ -753,11 +765,11 @@ class Rate_operator(Operator):
                 fid = self.full_indices
                 return num.sum(self.areas[fid]*rate[fid])*factor
             elif self.rate_type == 'quantity':
-                rate = self.rate.centroid_values # rate is a quantity
+                rate = self._rate_on_indices(self.rate.centroid_values) # rate is a quantity
                 fid = self.full_indices
                 return num.sum(self.areas[fid]*rate[fid])*factor
             elif self.rate_type == 'centroid_array':
-                rate = self.rate # rate is already a centroid sized array
+                rate = self._rate_on_indices(self.rate) # rate is already a centroid sized array
                 fid = self.full_indices
                 return num.sum(self.areas[fid]*rate[fid])*factor
             else:
@@ -769,10 +781,10 @@ class Rate_operator(Operator):
                 rate = self.get_spatial_rate() # rate is an array
                 return num.sum(self.areas*rate)*factor
             elif self.rate_type == 'quantity':
-                rate = self.rate.centroid_values # rate is a quantity
+                rate = self._rate_on_indices(self.rate.centroid_values) # rate is a quantity
                 return num.sum(self.areas*rate)*factor
             elif self.rate_type == 'centroid_array':
-                rate = self.rate # rate is already a centroid sized array
+                rate = self._rate_on_indices(self.rate) # rate is already a centroid sized array
                 return num.sum(self.areas*rate)*factor
             else:
                 rate = self.get_non_spatial_rate() # rate is a scalar

@@ -1860,6 +1860,61 @@ class Test_rate_operator_factories(unittest.TestCase):
         self.assertEqual(op.rate_type, 'scalar')
 
 
+class Test_rate_operator_get_Q_on_indices(unittest.TestCase):
+    """get_Q must use the rate on the operator's own triangles when the
+    rate is a centroid array or a Quantity and the operator is restricted
+    by indices or a polygon."""
+
+    def setUp(self):
+        self.domain = rectangular_cross_domain(2, 1, len1=2.0, len2=1.0)
+        self.domain.set_quantity('elevation', 0.0)
+        self.domain.set_quantity('stage', 1.0)
+        self.N = self.domain.number_of_triangles
+        # Triangles 4..7 make up the right half (x in [1, 2])
+        self.indices = [4, 5, 6, 7]
+        self.rate = num.zeros(self.N)
+        self.rate[self.indices] = 1.0
+
+    def _expected_Q(self, indices, full_only=True):
+        areas = self.domain.areas
+        mask = num.zeros(self.N, bool)
+        mask[indices] = True
+        if full_only:
+            mask &= self.domain.tri_full_flag == 1
+        return num.sum(areas[mask] * self.rate[mask])
+
+    def _check(self, rate, **kwargs):
+        op = Rate_operator(self.domain, rate=rate, **kwargs)
+        indices = op.indices
+
+        assert num.allclose(op.get_Q(), self._expected_Q(indices))
+        assert num.allclose(op.get_Q(full_only=False),
+                            self._expected_Q(indices, full_only=False))
+
+        # get_Q agrees with the volume the operator adds over one step
+        self.domain.timestep = 0.5
+        op()
+        assert num.allclose(op.local_influx, op.get_Q() * 0.5)
+
+    def test_get_Q_centroid_array_indices(self):
+        self._check(self.rate, indices=self.indices)
+
+    def test_get_Q_quantity_indices(self):
+        q = anuga.Quantity(self.domain)
+        q.set_values(self.rate, location='centroids')
+        self._check(q, indices=self.indices)
+
+    def test_get_Q_centroid_array_polygon(self):
+        polygon = [[1.0, 0.0], [2.0, 0.0], [2.0, 1.0], [1.0, 1.0]]
+        self._check(self.rate, polygon=polygon)
+
+    def test_get_Q_centroid_array_ghost_cell(self):
+        # A ghost cell inside the operator's triangles is left out of
+        # get_Q() but counted by get_Q(full_only=False).
+        self.domain.tri_full_flag[5] = 0
+        self._check(self.rate, indices=self.indices)
+
+
 if __name__ == "__main__":
     suite = unittest.TestLoader().loadTestsFromTestCase(Test_rate_operators)
     runner = unittest.TextTestRunner(verbosity=1)
